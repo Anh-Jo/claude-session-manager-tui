@@ -319,24 +319,7 @@ func (b termBackend) String() string {
 var activeBackend termBackend
 
 func detectBackend() termBackend {
-	if os.Getenv("TMUX") != "" {
-		return backendTmux
-	}
-	switch os.Getenv("TERM_PROGRAM") {
-	case "iTerm.app":
-		return backendITerm2
-	case "Apple_Terminal":
-		return backendTerminalApp
-	case "WezTerm":
-		return backendWezTerm
-	}
-	if os.Getenv("KITTY_PID") != "" {
-		return backendKitty
-	}
-	if _, err := exec.LookPath("tmux"); err == nil {
-		return backendTmux
-	}
-	return backendFallback
+	return backendTerminalApp
 }
 
 func escapeShell(s string) string {
@@ -349,7 +332,14 @@ func escapeAppleScript(s string) string {
 }
 
 func runAppleScript(script string) error {
-	return exec.Command("osascript", "-e", script).Run()
+	out, err := exec.Command("osascript", "-e", script).CombinedOutput()
+	if err != nil {
+		if msg := strings.TrimSpace(string(out)); msg != "" {
+			return fmt.Errorf("osascript: %s", msg)
+		}
+		return fmt.Errorf("osascript: %w", err)
+	}
+	return nil
 }
 
 func openInTerminal(command, dir string, inTab bool, app *tview.Application) error {
@@ -402,8 +392,12 @@ func terminalAppOpen(command, dir string, inTab bool) error {
 	cmd := escapeAppleScript(command)
 	d := escapeAppleScript(dir)
 	if inTab {
-		// Open a new tab in the frontmost window
-		return runAppleScript(fmt.Sprintf(`tell application "System Events"
+		// Terminal.app has no AppleScript command to create tabs, so simulate
+		// Cmd+T via System Events — this requires the Accessibility permission
+		// for the app hosting this TUI. Terminal must be frontmost for the
+		// keystroke to land in it, hence the activate.
+		err := runAppleScript(fmt.Sprintf(`tell application "Terminal" to activate
+tell application "System Events"
 	tell process "Terminal"
 		keystroke "t" using command down
 	end tell
@@ -412,8 +406,12 @@ delay 0.3
 tell application "Terminal"
 	do script "cd \"%s\" && %s" in front window
 end tell`, d, cmd))
+		if err == nil {
+			return nil
+		}
+		// Likely missing Accessibility permission (error 1002): fall back to
+		// a new window, which only needs the auto-prompted Automation permission.
 	}
-	// Open a new window
 	return runAppleScript(fmt.Sprintf(`tell application "Terminal"
 	activate
 	do script "cd \"%s\" && %s"
