@@ -306,14 +306,12 @@ const (
 	backendKitty
 	backendWezTerm
 	backendFallback
+	backendCmux
 )
 
 func (b termBackend) String() string {
-	names := [...]string{"iTerm2", "Terminal.app", "tmux", "Kitty", "WezTerm", "fallback"}
-	if int(b) < len(names) {
-		return names[b]
-	}
-	return "unknown"
+	names := [...]string{"iTerm2", "Terminal.app", "tmux", "Kitty", "WezTerm", "fallback", "Cmux.app", "ghostty"}
+	return names[b]
 }
 
 var activeBackend termBackend
@@ -329,6 +327,8 @@ func detectBackend() termBackend {
 		return backendTerminalApp
 	case "WezTerm":
 		return backendWezTerm
+	case "ghostty":
+		return backendCmux
 	}
 	if os.Getenv("KITTY_PID") != "" {
 		return backendKitty
@@ -364,6 +364,8 @@ func openInTerminal(command, dir string, inTab bool, app *tview.Application) err
 		return kittyOpen(command, dir, inTab)
 	case backendWezTerm:
 		return weztermOpen(command, dir, inTab)
+	case backendCmux:
+		return cmuxOpen(command, dir)
 	default:
 		var runErr error
 		app.Suspend(func() {
@@ -426,6 +428,10 @@ func tmuxOpen(command, dir string, inTab bool) error {
 		return exec.Command("tmux", "new-window", "-c", dir, fullCmd).Run()
 	}
 	return exec.Command("tmux", "split-window", "-h", "-c", dir, fullCmd).Run()
+}
+
+func cmuxOpen(command, dir string) error {
+	return exec.Command("cmux", "new-workspace", "--focus=true", "--cwd="+dir, "--command="+command).Run()
 }
 
 func kittyOpen(command, dir string, inTab bool) error {
